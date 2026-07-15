@@ -245,6 +245,174 @@ app.get('/api/branch-summary', async (req, res) => {
   }
 });
 
+// =======================================================================
+// CUSTOMERS — full CRUD
+// =======================================================================
+
+app.get('/api/customers', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM customers ORDER BY id');
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not load customers.' });
+  }
+});
+
+app.post('/api/customers', async (req, res) => {
+  const { name, phone, email, nidNumber } = req.body;
+  if (!name || !phone || !nidNumber) {
+    return res.status(400).json({ error: 'name, phone and nidNumber are required.' });
+  }
+  try {
+    const result = await pool.query(
+      `INSERT INTO customers (name, phone, email, nid_number)
+       VALUES ($1, $2, $3, $4) RETURNING *`,
+      [name, phone, email || null, nidNumber]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    // unique_violation on phone/email/nid lands here
+    res.status(400).json({ error: err.detail || err.message });
+  }
+});
+
+app.put('/api/customers/:id', async (req, res) => {
+  const { name, phone, email, nidNumber } = req.body;
+  try {
+    const result = await pool.query(
+      `UPDATE customers SET name = $1, phone = $2, email = $3, nid_number = $4
+       WHERE id = $5 RETURNING *`,
+      [name, phone, email || null, nidNumber, req.params.id]
+    );
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Customer not found.' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ error: err.detail || err.message });
+  }
+});
+
+app.delete('/api/customers/:id', async (req, res) => {
+  try {
+    const result = await pool.query('DELETE FROM customers WHERE id = $1', [req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Customer not found.' });
+    res.json({ success: true });
+  } catch (err) {
+    // ON DELETE RESTRICT from accounts.customer_id trips this if accounts still exist
+    res.status(409).json({ error: 'Cannot delete: this customer still has accounts on record.' });
+  }
+});
+
+// =======================================================================
+// BRANCHES — full CRUD
+// =======================================================================
+
+app.get('/api/branches', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM branches ORDER BY id');
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not load branches.' });
+  }
+});
+
+app.post('/api/branches', async (req, res) => {
+  const { branchName, branchAddress, branchCode } = req.body;
+  if (!branchName || !branchAddress || !branchCode) {
+    return res.status(400).json({ error: 'branchName, branchAddress and branchCode are required.' });
+  }
+  try {
+    const result = await pool.query(
+      `INSERT INTO branches (branch_name, branch_address, branch_code)
+       VALUES ($1, $2, $3) RETURNING *`,
+      [branchName, branchAddress, branchCode]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ error: err.detail || err.message });
+  }
+});
+
+app.put('/api/branches/:id', async (req, res) => {
+  const { branchName, branchAddress, branchCode } = req.body;
+  try {
+    const result = await pool.query(
+      `UPDATE branches SET branch_name = $1, branch_address = $2, branch_code = $3
+       WHERE id = $4 RETURNING *`,
+      [branchName, branchAddress, branchCode, req.params.id]
+    );
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Branch not found.' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ error: err.detail || err.message });
+  }
+});
+
+app.delete('/api/branches/:id', async (req, res) => {
+  try {
+    const result = await pool.query('DELETE FROM branches WHERE id = $1', [req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Branch not found.' });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(409).json({ error: 'Cannot delete: this branch still has accounts on record.' });
+  }
+});
+
+// =======================================================================
+// ACCOUNTS — create, update (type/branch), delete
+// (GET /api/accounts already exists above)
+// =======================================================================
+
+app.post('/api/accounts', async (req, res) => {
+  const { customerId, branchId, accountType, accountNumber, balance } = req.body;
+  if (!customerId || !branchId || !accountType || !accountNumber) {
+    return res.status(400).json({ error: 'customerId, branchId, accountType and accountNumber are required.' });
+  }
+  try {
+    const result = await pool.query(
+      `INSERT INTO accounts (customer_id, branch_id, account_type, account_number, balance)
+       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [customerId, branchId, accountType, accountNumber, balance || 0]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ error: err.detail || err.message });
+  }
+});
+
+app.put('/api/accounts/:id', async (req, res) => {
+  const { accountType, branchId } = req.body;
+  try {
+    const result = await pool.query(
+      `UPDATE accounts SET account_type = $1, branch_id = $2 WHERE id = $3 RETURNING *`,
+      [accountType, branchId, req.params.id]
+    );
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Account not found.' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ error: err.detail || err.message });
+  }
+});
+
+app.delete('/api/accounts/:id', async (req, res) => {
+  try {
+    const result = await pool.query('DELETE FROM accounts WHERE id = $1', [req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Account not found.' });
+    res.json({ success: true });
+  } catch (err) {
+    // ON DELETE RESTRICT from transactions.account_id — this is a feature, not a bug:
+    // an account with transaction history can never be silently deleted.
+    res.status(409).json({ error: 'Cannot delete: this account has transaction history on record.' });
+  }
+});
+
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
 app.listen(PORT, () => {
